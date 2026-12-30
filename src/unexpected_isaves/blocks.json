@@ -762,7 +762,7 @@
             128,
             255
         ],
-        "blocks": ["lapis_lazuli_block"]
+        "blocks": ["lapis_block"]
     },
     {
         "rgb": [
