@@ -33,9 +33,9 @@ def _save(
 
             # Makes cells squared
             ws.row_dimensions[row].height = spreadsheet_kwargs.get("row_height", 15)
-            ws.column_dimensions[
-                utils.get_column_letter(col)
-            ].width = spreadsheet_kwargs.get("column_width", 2.3)
+            ws.column_dimensions[utils.get_column_letter(col)].width = (
+                spreadsheet_kwargs.get("column_width", 2.3)
+            )
 
             # Painting the cell
             cell.fill = styles.PatternFill(
