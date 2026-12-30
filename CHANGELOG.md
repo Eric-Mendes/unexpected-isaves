@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - Unreleased
+### Added
+- `to_minecraft`: `orientation="vertical"` builds the art as a wall.
+- `to_minecraft`: `build_seconds` builds the art little by little, using `/function pixelart-map:start` and `/function pixelart-map:reset`.
+- `to_minecraft`: `palette="texture"` picks the blocks by the average color of their texture.
+- Now we support Minecraft versions from `1.20.3` to `26.4`.
+
+### Fixed
+- `to_minecraft` picked wrong blocks with NumPy 2, because of an integer overflow.
+- `lapis_lazuli_block` doesn't exist in the game. Replaced by `lapis_block`.
+- Minecraft versions are now compared as numbers, not as text.
+
+### Removed
+- `pandas` is no longer a dependency.
+
 ## [2.2.0] - 2023-12-27
 ### Refactored
 - `to_excel` and `to_rubiks` were refactored amounting in a 1.31x and a 1.37x speedup, respectively.

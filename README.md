@@ -60,6 +60,19 @@ save_image.to_excel(
 )
 ```
 
+### Animated Minecraft pixel art
+```python
+save_image.to_minecraft(
+    image="my_image.png",
+    path="/home/user/.minecraft/saves/my_world/datapacks/my_image",
+    player_pos=(0, 64, 0),
+    minecraft_version="1.21.11",
+    orientation="vertical",  # a wall, instead of on the ground
+    build_seconds=20,  # builds it little by little
+)
+```
+In the game, run `/reload` and then `/function pixelart-map:start`. To stop it and clear the area, run `/function pixelart-map:reset`. **The whole area of the art is replaced**, so use an empty place.
+
 ## Why unexpected-isaves?
 You might be wondering: why would I ever need such a useless lib? The answer is: you wouldn't. This lib was created for learning purposes, and it was never my intention to make it useful. It might be a nice way to impress your friends on your Minecraft server, or to make an important presentation lighter with a fun spreadsheet art, though. Be creative!
 

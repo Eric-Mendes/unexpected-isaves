@@ -1,11 +1,9 @@
+import glob
 import json
 import os
-from contextlib import suppress
-from math import sqrt
-from typing import List, Optional, Tuple, Union
+from typing import Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
-import pandas as pd
 from PIL import Image
 
 from . import excel, rubiks
@@ -46,67 +44,184 @@ def to_excel(
     )
 
 
+# Minecraft version to data pack version relation can be found at https://minecraft.wiki/w/Pack_format.
+# Each item is (first version, last version, data pack format).
+# Feel free to help us keep updated by contributing.
+_DATAPACK_FORMATS = [
+    ("1.13", "1.14.4", 4),
+    ("1.15", "1.16.1", 5),
+    ("1.16.2", "1.16.5", 6),
+    ("1.17", "1.17.1", 7),
+    ("1.18", "1.18.1", 8),
+    ("1.18.2", "1.18.2", 9),
+    ("1.19", "1.19.3", 10),
+    ("1.19.4", "1.19.4", 12),
+    ("1.20", "1.20.1", 15),
+    ("1.20.2", "1.20.2", 18),
+    ("1.20.3", "1.20.4", 26),
+    ("1.20.5", "1.20.6", 41),
+    ("1.21", "1.21.1", 48),
+    ("1.21.2", "1.21.3", 57),
+    ("1.21.4", "1.21.4", 61),
+    ("1.21.5", "1.21.5", 71),
+    ("1.21.6", "1.21.6", 80),
+    ("1.21.7", "1.21.8", 81),
+    ("1.21.9", "1.21.10", (88, 0)),
+    ("1.21.11", "1.21.11", (94, 1)),
+    ("26.1", "26.1.2", (101, 1)),
+    ("26.2", "26.2", (107, 1)),
+    ("26.3", "26.3", (121, 0)),
+    ("26.4", "26.4", (129, 0)),
+]
+
+_TICKS_PER_SECOND = 20
+
+
+def _parse_version(version: str) -> Tuple[int, ...]:
+    """Turns "1.21.4" into (1, 21, 4), so that 1.21.10 is newer than 1.21.9."""
+    try:
+        parts = [int(part) for part in version.split(".")]
+    except ValueError:
+        parts = []
+    if not 2 <= len(parts) <= 3:
+        raise ValueError(f"Invalid minecraft_version: {version!r}.")
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+def _get_datapack_format(minecraft_version: str) -> Union[int, Tuple[int, int]]:
+    version = _parse_version(minecraft_version)
+    for first, last, datapack_format in _DATAPACK_FORMATS:
+        if _parse_version(first) <= version <= _parse_version(last):
+            return datapack_format
+    raise ValueError(
+        "Unsupported minecraft_version. If you feel like this is a mistake, open an issue at https://github.com/Eric-Mendes/unexpected-isaves/issues to let us know."
+    )
+
+
 def __to_minecraft_save(
     res: List[str],
     path: str,
     minecraft_version: str = "1.18.2",
+    extra_functions: Optional[Dict[str, List[str]]] = None,
 ) -> None:
     # Getting the name that the image should have via the given path
     image_name = os.path.splitext(os.path.split(path)[1])[0]
 
-    # Minecraft version to data pack version relation can be found at https://minecraft.wiki/w/Data_pack.
-    # Feel free to help us keep updated by contributing.
-    if minecraft_version >= "1.13.0" and minecraft_version <= "1.14.4":
-        datapack_version = 4
-    elif minecraft_version >= "1.15.0" and minecraft_version <= "1.16.1":
-        datapack_version = 5
-    elif minecraft_version >= "1.16.2" and minecraft_version <= "1.16.5":
-        datapack_version = 6
-    elif minecraft_version >= "1.17.0" and minecraft_version <= "1.17.1":
-        datapack_version = 7
-    elif minecraft_version >= "1.18.0" and minecraft_version <= "1.18.1":
-        datapack_version = 8
-    elif minecraft_version == "1.18.2":
-        datapack_version = 9
-    elif minecraft_version >= "1.19.0" and minecraft_version <= "1.19.3":
-        datapack_version = 10
-    elif minecraft_version == "1.19.4":
-        datapack_version = 12
-    elif minecraft_version >= "1.20.0" and minecraft_version <= "1.20.1":
-        datapack_version = 15
-    elif minecraft_version == "1.20.2":
-        datapack_version = 18
-    else:
-        raise ValueError(
-            "Unsupported minecraft_version. If you feel like this is a mistake, open an issue at https://github.com/Eric-Mendes/unexpected-isaves/issues to let us know."
-        )
-
-    pack_mcmeta = {
-        "pack": {
-            "pack_format": datapack_version,
-            "description": f"This datapack will generate the image ({image_name}) in your world",
-        }
+    datapack_format = _get_datapack_format(minecraft_version)
+    pack = {
+        "description": f"This datapack will generate the image ({image_name}) in your world",
     }
-    load_json = {"values": ["pixelart-map:load"]}
-    tick_json = {"values": ["pixelart-map:tick"]}
+    if isinstance(datapack_format, tuple):
+        # From 1.21.9 on, a range of [major, minor] formats replaces `pack_format`
+        pack["min_format"] = list(datapack_format)
+        pack["max_format"] = list(datapack_format)
+    else:
+        pack["pack_format"] = datapack_format
 
-    # Creates - in an error proof manner - the folder structure of the datapack
-    with suppress(FileExistsError):
-        os.makedirs(f"{path}/data/minecraft/tags/functions")
-        os.makedirs(f"{path}/data/pixelart-map/functions")
+    # The folder was renamed on 1.21
+    folder = (
+        "function"
+        if _parse_version(minecraft_version) >= _parse_version("1.21")
+        else "functions"
+    )
+    tags_path = f"{path}/data/minecraft/tags/{folder}"
+    functions_path = f"{path}/data/pixelart-map/{folder}"
+
+    os.makedirs(tags_path, exist_ok=True)
+    os.makedirs(functions_path, exist_ok=True)
+
+    # Cleans the steps of a previous run, otherwise they would mix with the new ones
+    for pattern in ("step_*", "start", "reset"):
+        for old_file in glob.glob(
+            f"{glob.escape(functions_path)}/{pattern}.mcfunction"
+        ):
+            os.remove(old_file)
 
     with open(f"{path}/pack.mcmeta", "w") as file:
-        file.write(json.dumps(pack_mcmeta, indent=4))
-    with open(f"{path}/data/minecraft/tags/functions/load.json", "w") as file:
-        file.write(json.dumps(load_json, indent=4))
-    with open(f"{path}/data/minecraft/tags/functions/tick.json", "w") as file:
-        file.write(json.dumps(tick_json, indent=4))
+        file.write(json.dumps({"pack": pack}, indent=4))
+    for tag in ("load", "tick"):
+        with open(f"{tags_path}/{tag}.json", "w") as file:
+            file.write(json.dumps({"values": [f"pixelart-map:{tag}"]}, indent=4))
 
-    with open(f"{path}/data/pixelart-map/functions/tick.mcfunction", "w") as file:
-        file.write("")
+    functions = {"tick": [], "load": res, **(extra_functions or {})}
+    for name, commands in functions.items():
+        with open(f"{functions_path}/{name}.mcfunction", "w") as file:
+            file.write("\n".join(commands))
 
-    with open(f"{path}/data/pixelart-map/functions/load.mcfunction", "w") as file:
-        file.write("\n".join(res))
+
+def _nearest_blocks(image: Image.Image, palette: str) -> List[List[str]]:
+    """Maps each pixel to the block of the palette with the closest color."""
+    filename = {"map": "blocks.json", "texture": "blocks_texture.json"}[palette]
+    with open(os.path.join(os.path.dirname(__file__), filename), "r") as file:
+        blocks = json.load(file)
+
+    # Signed integers: subtracting the image's original uint8 values would overflow
+    colors = np.array([item["rgb"] for item in blocks], dtype=np.int64)
+    pixels = np.array(image, dtype=np.int64)
+
+    # Calculates the "distance" between two RGB colors as if they
+    # were points in a 3-dimensional space.
+    # The closer they are, the more they look like each other.
+    return [
+        [
+            "minecraft:" + blocks[i]["blocks"][0]
+            for i in ((row[:, None, :] - colors[None]) ** 2).sum(axis=2).argmin(axis=1)
+        ]
+        for row in pixels
+    ]
+
+
+def _runs(rows: List[List[str]]) -> Iterator[Tuple[int, int, int, str]]:
+    """Groups equal neighbors. Yields (row, first column, last column, block)."""
+    for r, row in enumerate(rows):
+        first = 0
+        for c in range(1, len(row) + 1):
+            if c == len(row) or row[c] != row[first]:
+                yield r, first, c - 1, row[first]
+                first = c
+
+
+def _animation(
+    rows: List[List[str]], fill: Callable[[int, int, int, str], str], seconds: float
+) -> Dict[str, List[str]]:
+    """
+    Splits the build into `step_N` functions with about the same number of blocks,
+    each one scheduling the next.
+    """
+    height, width = len(rows), len(rows[0])
+    total = height * width
+    ticks = max(1, round(seconds * _TICKS_PER_SECOND))
+    steps = min(ticks, total)
+    commands: List[List[str]] = [[] for _ in range(steps)]
+
+    def step_of(cell):
+        return cell * steps // total
+
+    # Bottom row first, just like a person would build it
+    for r, first, last, block in _runs(rows):
+        offset = (height - 1 - r) * width
+        while first <= last:
+            step = step_of(offset + first)
+            # Last cell that belongs to this step
+            end = min(last, ((step + 1) * total - 1) // steps - offset)
+            commands[step].append((offset + first, fill(r, first, end, block)))
+            first = end + 1
+
+    functions = {}
+    for step, items in enumerate(commands):
+        functions[f"step_{step}"] = [command for _, command in sorted(items)]
+        if step + 1 < steps:
+            # When there are more ticks than blocks, some steps wait longer
+            delay = (step + 1) * ticks // steps - step * ticks // steps
+            functions[f"step_{step}"].append(
+                f"schedule function pixelart-map:step_{step + 1} {delay}t"
+            )
+
+    reset = [f"schedule clear pixelart-map:step_{step}" for step in range(1, steps)]
+    reset += [fill(r, 0, width - 1, "minecraft:air") for r in range(height)]
+    functions["reset"] = reset
+    functions["start"] = ["function pixelart-map:reset", "function pixelart-map:step_0"]
+    return functions
 
 
 def to_minecraft(
@@ -115,6 +230,9 @@ def to_minecraft(
     lower_image_size_by: int = 10,
     player_pos: Tuple[int, int, int] = (0, 0, 0),
     minecraft_version: str = "1.18.2",
+    orientation: str = "horizontal",
+    build_seconds: Optional[float] = None,
+    palette: Optional[str] = None,
 ) -> None:
     """
     - Added on release 0.0.1;
@@ -128,96 +246,73 @@ def to_minecraft(
         lower_image_size_by: A factor that the function will divide your image's dimensions by. Defaults to `10`;
         player_pos: The player's (x, y, z) position. Defaults to `(0, 0, 0)`.
         minecraft_version: The minecraft version. Needs to be higher than or equal to `1.13.0`, and defaults to `1.18.2`.
+        orientation: `"horizontal"` builds the art on the ground, to be seen from above or on a map. `"vertical"` builds it as a wall whose bottom left corner is `player_pos`, to be seen by a player who's south of it, looking north. Defaults to `"horizontal"`.
+        build_seconds: When set, the art is built little by little during about this many seconds, from the bottom row to the top one, instead of all at once. It doesn't start by itself: run `/function pixelart-map:start` in the game. `/function pixelart-map:reset` stops it and replaces the art's whole area with air. Needs Minecraft `1.15` or higher. Defaults to `None`.
+        palette: `"map"` picks the blocks by the color they have on a map. `"texture"` picks them by the average color of their texture, using only solid blocks that don't fall. Defaults to `"map"` when `orientation` is `"horizontal"`, and to `"texture"` when it is `"vertical"`.
 
     Returns
         `None`, but outputs a datapack on the given `path`.
 
     Raises
         ValueError: "Unsupported minecraft_version. If you feel like this is a mistake, open an issue at https://github.com/Eric-Mendes/unexpected-isaves/issues to let us know."
+        ValueError: if `orientation`, `palette` or `build_seconds` is invalid, or if a vertical art doesn't fit the world's height.
     """
+    if orientation not in ("horizontal", "vertical"):
+        raise ValueError('orientation must be "horizontal" or "vertical".')
+    if palette is None:
+        palette = "texture" if orientation == "vertical" else "map"
+    if palette not in ("map", "texture"):
+        raise ValueError('palette must be "map" or "texture".')
+
+    version = _parse_version(minecraft_version)
+    _get_datapack_format(minecraft_version)  # Fails early if it isn't supported
+    if build_seconds is not None:
+        if build_seconds <= 0:
+            raise ValueError("build_seconds must be greater than 0.")
+        if version < _parse_version("1.15"):
+            raise ValueError("build_seconds needs minecraft_version 1.15 or higher.")
+
     if isinstance(image, str):
         image = Image.open(image)
 
     image = image.convert("RGB")
-
-    # Makes the commands that the datapack will run when loaded
-    def script(df, **kwargs):
-        player_pos = [
-            kwargs.get("player_x", 0),
-            kwargs.get("player_y", 0),
-            kwargs.get("player_z", 0),
-        ]
-        z = (df != df.shift()).cumsum()
-        zri = z.reset_index()
-        ix_name = z.index.name
-        co_name = z.columns.name
-        for i in z:
-            v = zri.groupby(i)[ix_name].agg(["first", "last"])
-            s = {co_name: i}
-            e = {co_name: i}
-            for _, r in v.iterrows():
-                s[ix_name] = r["first"]
-                e[ix_name] = r["last"]
-                material = df.loc[r["first"], i]
-                yield f'fill {s["x"] + player_pos[0]} {0 + player_pos[1]} {s["z"] + player_pos[2]} {e["x"] + player_pos[0]} {0 + player_pos[1]} {e["z"] + player_pos[2]} {material.split(",")[0].strip()}'
-
-    # Helper function. Loads the blocks an the colors they have when looked at via map,
-    # and maps the pixels to the blocks
-    __location__ = os.path.realpath(
-        os.path.join(os.getcwd(), os.path.dirname(__file__))
-    )
-    blocks_file = open(os.path.join(__location__, "blocks.json"), "r")
-    blocks = json.load(blocks_file)
-    blocks_file.close()
-
-    def to_minecraft_color(pxl):
-        color = None
-        min_distance = None
-        for item in blocks:
-            # Calculates the "distance" between two RGB colors as if they
-            # were points in a 3-dimensional space.
-            # The closer they are, the more they look like each other.
-            euclidean_distance = sqrt(
-                sum([pow(p - c, 2) for p, c in zip(item["rgb"], pxl)])
-            )
-
-            if min_distance is None or euclidean_distance < min_distance:
-                min_distance = euclidean_distance
-                color = ", ".join("minecraft:" + block for block in item["blocks"])
-        return color
-
-    # Resizing the image and mapping each pixel's color to a minecraft color
     image = image.resize(
         (image.size[0] // lower_image_size_by, image.size[1] // lower_image_size_by)
     )
-    image_colors_processed = [
-        [to_minecraft_color(pixel) for pixel in row] for row in np.array(image)
-    ]
+    rows = _nearest_blocks(image, palette)
+    height = len(rows)
+    x, y, z = player_pos
 
-    df = pd.DataFrame(image_colors_processed)
+    if orientation == "vertical":
+        lowest, highest = (-64, 319) if version >= (1, 18, 0) else (0, 255)
+        if y < lowest or y + height - 1 > highest:
+            raise ValueError(
+                f"The art would go from y={y} to y={y + height - 1}, but the world goes from y={lowest} to y={highest}. Change player_pos or raise lower_image_size_by."
+            )
+
+    def fill(row, first, last, block):
+        if orientation == "vertical":
+            row_y, row_z = y + height - 1 - row, z
+        else:
+            row_y, row_z = y, z + row
+        return f"fill {x + first} {row_y} {row_z} {x + last} {row_y} {row_z} {block}"
+
+    if build_seconds is not None:
+        __to_minecraft_save(
+            [], path, minecraft_version, _animation(rows, fill, build_seconds)
+        )
+        return
 
     # Making the commands that when ran will build the image's pixel art.
-    # This part's had a huge contribution from this thread: https://stackoverflow.com/questions/70512775/how-to-group-elements-in-dataframe-by-row/70546452#70546452
-    df = df.rename_axis(index="z", columns="x")
+    # Grouping by row or by column, whichever needs fewer commands.
+    by_row = [fill(*run) for run in _runs(rows)]
+    by_column = []
+    for column, first, last, block in _runs([list(col) for col in zip(*rows)]):
+        start = fill(first, column, column, block).split()[1:4]
+        end = fill(last, column, column, block).split()[1:4]
+        by_column.append(f"fill {' '.join(start)} {' '.join(end)} {block}")
 
-    a = list(
-        script(
-            df,
-            player_x=player_pos[0],
-            player_y=player_pos[1],
-            player_z=player_pos[2],
-        )
-    )
-    b = list(
-        script(
-            df.T,
-            player_x=player_pos[0],
-            player_y=player_pos[1],
-            player_z=player_pos[2],
-        )
-    )
-    res = min([a, b], key=len)
-    __to_minecraft_save(res, path, minecraft_version)
+    __to_minecraft_save(min([by_column, by_row], key=len), path, minecraft_version)
 
 
 def to_ascii(

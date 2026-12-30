@@ -2,9 +2,9 @@ import json
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
 from openpyxl import load_workbook, styles
+from PIL import Image
 
 from unexpected_isaves.save_image import to_excel, to_minecraft, to_ascii
 
@@ -45,311 +45,130 @@ class TestToExcel(unittest.TestCase):
                 self.assertEqual(cell.value, None, m2)
 
 
+def run_datapack(path, folder="function"):
+    """Runs the datapack's commands. Returns the world and the ticks that it took."""
+    functions = Path(path) / "data" / "pixelart-map" / folder
+    world, tick, name = {}, 0, "load"
+    if (functions / "start.mcfunction").exists():
+        name = "step_0"
+    while name:
+        commands = (functions / f"{name}.mcfunction").read_text().splitlines()
+        name = None
+        for command in commands:
+            args = command.split()
+            if args[0] == "schedule":
+                name = args[2].split(":")[1]
+                tick += int(args[3][:-1])
+                continue
+            x1, y1, z1, x2, y2, z2 = map(int, args[1:7])
+            for x in range(x1, x2 + 1):
+                for y in range(y1, y2 + 1):
+                    for z in range(z1, z2 + 1):
+                        assert (x, y, z) not in world, "block placed twice"
+                        world[x, y, z] = args[7]
+    return world, tick
+
+
 class TestToMinecraft(unittest.TestCase):
-    @patch("unexpected_isaves.save_image.__to_minecraft_save")
-    def test_default(self, mock_to_minecraft_save):
-        to_minecraft(image=IMG_PATH, path="mustnt_save", lower_image_size_by=50)
-        # asset __to_minecraft_save was called
-        mock_to_minecraft_save.assert_called_once()
-        mock_to_minecraft_save.assert_called_with(
-            [
-                "fill 0 0 0 11 0 0 minecraft:black_wool",
-                "fill 12 0 0 12 0 0 minecraft:b",
-                "fill 13 0 0 13 0 0 minecraft:warped_nylium",
-                "fill 14 0 0 21 0 0 minecraft:cyan_wool",
-                "fill 22 0 0 22 0 0 minecraft:b",
-                "fill 23 0 0 36 0 0 minecraft:black_wool",
-                "fill 0 0 1 9 0 1 minecraft:black_wool",
-                "fill 10 0 1 10 0 1 minecraft:b",
-                "fill 11 0 1 11 0 1 minecraft:cyan_wool",
-                "fill 12 0 1 13 0 1 minecraft:light_blue_wool",
-                "fill 14 0 1 23 0 1 minecraft:cyan_wool",
-                "fill 24 0 1 24 0 1 minecraft:b",
-                "fill 25 0 1 36 0 1 minecraft:black_wool",
-                "fill 0 0 2 8 0 2 minecraft:black_wool",
-                "fill 9 0 2 9 0 2 minecraft:gray_terracotta",
-                "fill 10 0 2 10 0 2 minecraft:light_blue_wool",
-                "fill 11 0 2 11 0 2 minecraft:cyan_wool",
-                "fill 12 0 2 13 0 2 minecraft:warped_nylium",
-                "fill 14 0 2 24 0 2 minecraft:cyan_wool",
-                "fill 25 0 2 25 0 2 minecraft:b",
-                "fill 26 0 2 36 0 2 minecraft:black_wool",
-                "fill 0 0 3 8 0 3 minecraft:black_wool",
-                "fill 9 0 3 9 0 3 minecraft:warped_nylium",
-                "fill 10 0 3 10 0 3 minecraft:light_blue_wool",
-                "fill 11 0 3 11 0 3 minecraft:b",
-                "fill 12 0 3 13 0 3 minecraft:black_wool",
-                "fill 14 0 3 14 0 3 minecraft:b",
-                "fill 15 0 3 25 0 3 minecraft:cyan_wool",
-                "fill 26 0 3 36 0 3 minecraft:black_wool",
-                "fill 0 0 4 8 0 4 minecraft:black_wool",
-                "fill 9 0 4 9 0 4 minecraft:cyan_wool",
-                "fill 10 0 4 10 0 4 minecraft:light_blue_wool",
-                "fill 11 0 4 11 0 4 minecraft:b",
-                "fill 12 0 4 13 0 4 minecraft:black_wool",
-                "fill 14 0 4 14 0 4 minecraft:b",
-                "fill 15 0 4 25 0 4 minecraft:cyan_wool",
-                "fill 26 0 4 26 0 4 minecraft:gray_terracotta",
-                "fill 27 0 4 36 0 4 minecraft:black_wool",
-                "fill 0 0 5 8 0 5 minecraft:black_wool",
-                "fill 9 0 5 9 0 5 minecraft:cyan_wool",
-                "fill 10 0 5 10 0 5 minecraft:light_blue_wool",
-                "fill 11 0 5 11 0 5 minecraft:cyan_wool",
-                "fill 12 0 5 13 0 5 minecraft:black_wool",
-                "fill 14 0 5 25 0 5 minecraft:cyan_wool",
-                "fill 26 0 5 26 0 5 minecraft:b",
-                "fill 27 0 5 36 0 5 minecraft:black_wool",
-                "fill 0 0 6 8 0 6 minecraft:black_wool",
-                "fill 9 0 6 25 0 6 minecraft:cyan_wool",
-                "fill 26 0 6 26 0 6 minecraft:gray_terracotta",
-                "fill 27 0 6 36 0 6 minecraft:black_wool",
-                "fill 0 0 7 8 0 7 minecraft:black_wool",
-                "fill 9 0 7 9 0 7 minecraft:warped_nylium",
-                "fill 10 0 7 25 0 7 minecraft:cyan_wool",
-                "fill 26 0 7 26 0 7 minecraft:gray_terracotta",
-                "fill 27 0 7 36 0 7 minecraft:black_wool",
-                "fill 0 0 8 17 0 8 minecraft:black_wool",
-                "fill 18 0 8 25 0 8 minecraft:cyan_wool",
-                "fill 26 0 8 26 0 8 minecraft:gray_terracotta",
-                "fill 27 0 8 36 0 8 minecraft:black_wool",
-                "fill 0 0 9 2 0 9 minecraft:black_wool",
-                "fill 3 0 9 3 0 9 minecraft:gray_terracotta",
-                "fill 4 0 9 25 0 9 minecraft:cyan_wool",
-                "fill 26 0 9 26 0 9 minecraft:black_wool",
-                "fill 27 0 9 27 0 9 minecraft:dark_oak_planks",
-                "fill 28 0 9 30 0 9 minecraft:gold_block",
-                "fill 31 0 9 31 0 9 minecraft:r",
-                "fill 32 0 9 32 0 9 minecraft:oak_planks",
-                "fill 33 0 9 36 0 9 minecraft:black_wool",
-                "fill 0 0 10 1 0 10 minecraft:black_wool",
-                "fill 2 0 10 2 0 10 minecraft:warped_nylium",
-                "fill 3 0 10 4 0 10 minecraft:light_blue_wool",
-                "fill 5 0 10 25 0 10 minecraft:cyan_wool",
-                "fill 26 0 10 26 0 10 minecraft:black_wool",
-                "fill 27 0 10 27 0 10 minecraft:l",
-                "fill 28 0 10 28 0 10 minecraft:sand",
-                "fill 29 0 10 32 0 10 minecraft:gold_block",
-                "fill 33 0 10 33 0 10 minecraft:y",
-                "fill 34 0 10 36 0 10 minecraft:black_wool",
-                "fill 0 0 11 0 0 11 minecraft:black_wool",
-                "fill 1 0 11 1 0 11 minecraft:b",
-                "fill 2 0 11 2 0 11 minecraft:light_blue_wool",
-                "fill 3 0 11 25 0 11 minecraft:cyan_wool",
-                "fill 26 0 11 26 0 11 minecraft:black_wool",
-                "fill 27 0 11 27 0 11 minecraft:l",
-                "fill 28 0 11 33 0 11 minecraft:gold_block",
-                "fill 34 0 11 34 0 11 minecraft:l",
-                "fill 35 0 11 36 0 11 minecraft:black_wool",
-                "fill 0 0 12 0 0 12 minecraft:black_wool",
-                "fill 1 0 12 25 0 12 minecraft:cyan_wool",
-                "fill 26 0 12 26 0 12 minecraft:black_wool",
-                "fill 27 0 12 27 0 12 minecraft:l",
-                "fill 28 0 12 33 0 12 minecraft:gold_block",
-                "fill 34 0 12 34 0 12 minecraft:sponge",
-                "fill 35 0 12 36 0 12 minecraft:black_wool",
-                "fill 0 0 13 0 0 13 minecraft:b",
-                "fill 1 0 13 1 0 13 minecraft:light_blue_wool",
-                "fill 2 0 13 25 0 13 minecraft:cyan_wool",
-                "fill 26 0 13 26 0 13 minecraft:black_wool",
-                "fill 27 0 13 27 0 13 minecraft:l",
-                "fill 28 0 13 34 0 13 minecraft:gold_block",
-                "fill 35 0 13 35 0 13 minecraft:b",
-                "fill 36 0 13 36 0 13 minecraft:black_wool",
-                "fill 0 0 14 0 0 14 minecraft:warped_nylium",
-                "fill 1 0 14 1 0 14 minecraft:light_blue_wool",
-                "fill 2 0 14 25 0 14 minecraft:cyan_wool",
-                "fill 26 0 14 26 0 14 minecraft:black_wool",
-                "fill 27 0 14 27 0 14 minecraft:y",
-                "fill 28 0 14 34 0 14 minecraft:gold_block",
-                "fill 35 0 14 35 0 14 minecraft:g",
-                "fill 36 0 14 36 0 14 minecraft:black_wool",
-                "fill 0 0 15 24 0 15 minecraft:cyan_wool",
-                "fill 25 0 15 25 0 15 minecraft:b",
-                "fill 26 0 15 26 0 15 minecraft:gray_terracotta",
-                "fill 27 0 15 34 0 15 minecraft:gold_block",
-                "fill 35 0 15 35 0 15 minecraft:oak_planks",
-                "fill 36 0 15 36 0 15 minecraft:black_wool",
-                "fill 0 0 16 22 0 16 minecraft:cyan_wool",
-                "fill 23 0 16 23 0 16 minecraft:warped_nylium",
-                "fill 24 0 16 24 0 16 minecraft:black_wool",
-                "fill 25 0 16 25 0 16 minecraft:b",
-                "fill 26 0 16 26 0 16 minecraft:sponge",
-                "fill 27 0 16 34 0 16 minecraft:gold_block",
-                "fill 35 0 16 35 0 16 minecraft:y",
-                "fill 36 0 16 36 0 16 minecraft:black_wool",
-                "fill 0 0 17 10 0 17 minecraft:cyan_wool",
-                "fill 11 0 17 11 0 17 minecraft:b",
-                "fill 12 0 17 23 0 17 minecraft:black_wool",
-                "fill 24 0 17 24 0 17 minecraft:g",
-                "fill 25 0 17 25 0 17 minecraft:sponge",
-                "fill 26 0 17 34 0 17 minecraft:gold_block",
-                "fill 35 0 17 35 0 17 minecraft:y",
-                "fill 36 0 17 36 0 17 minecraft:black_wool",
-                "fill 0 0 18 9 0 18 minecraft:cyan_wool",
-                "fill 10 0 18 10 0 18 minecraft:black_wool",
-                "fill 11 0 18 11 0 18 minecraft:gray_terracotta",
-                "fill 12 0 18 12 0 18 minecraft:oak_planks",
-                "fill 13 0 18 22 0 18 minecraft:y",
-                "fill 23 0 18 23 0 18 minecraft:sponge",
-                "fill 24 0 18 34 0 18 minecraft:gold_block",
-                "fill 35 0 18 35 0 18 minecraft:y",
-                "fill 36 0 18 36 0 18 minecraft:black_wool",
-                "fill 0 0 19 8 0 19 minecraft:cyan_wool",
-                "fill 9 0 19 9 0 19 minecraft:black_wool",
-                "fill 10 0 19 10 0 19 minecraft:dark_oak_planks",
-                "fill 11 0 19 34 0 19 minecraft:gold_block",
-                "fill 35 0 19 35 0 19 minecraft:y",
-                "fill 36 0 19 36 0 19 minecraft:black_wool",
-                "fill 0 0 20 7 0 20 minecraft:cyan_wool",
-                "fill 8 0 20 8 0 20 minecraft:b",
-                "fill 9 0 20 9 0 20 minecraft:gray_terracotta",
-                "fill 10 0 20 34 0 20 minecraft:gold_block",
-                "fill 35 0 20 35 0 20 minecraft:podzol",
-                "fill 36 0 20 36 0 20 minecraft:black_wool",
-                "fill 0 0 21 0 0 21 minecraft:b",
-                "fill 1 0 21 7 0 21 minecraft:cyan_wool",
-                "fill 8 0 21 8 0 21 minecraft:black_wool",
-                "fill 9 0 21 9 0 21 minecraft:oak_planks",
-                "fill 10 0 21 34 0 21 minecraft:gold_block",
-                "fill 35 0 21 35 0 21 minecraft:brown_terracotta",
-                "fill 36 0 21 36 0 21 minecraft:black_wool",
-                "fill 0 0 22 0 0 22 minecraft:black_wool",
-                "fill 1 0 22 7 0 22 minecraft:cyan_wool",
-                "fill 8 0 22 8 0 22 minecraft:black_wool",
-                "fill 9 0 22 9 0 22 minecraft:acacia_planks",
-                "fill 10 0 22 33 0 22 minecraft:gold_block",
-                "fill 34 0 22 34 0 22 minecraft:sponge",
-                "fill 35 0 22 36 0 22 minecraft:black_wool",
-                "fill 0 0 23 0 0 23 minecraft:black_wool",
-                "fill 1 0 23 7 0 23 minecraft:cyan_wool",
-                "fill 8 0 23 8 0 23 minecraft:black_wool",
-                "fill 9 0 23 9 0 23 minecraft:acacia_planks",
-                "fill 10 0 23 33 0 23 minecraft:gold_block",
-                "fill 34 0 23 34 0 23 minecraft:oak_planks",
-                "fill 35 0 23 36 0 23 minecraft:black_wool",
-                "fill 0 0 24 1 0 24 minecraft:black_wool",
-                "fill 2 0 24 7 0 24 minecraft:cyan_wool",
-                "fill 8 0 24 8 0 24 minecraft:black_wool",
-                "fill 9 0 24 9 0 24 minecraft:acacia_planks",
-                "fill 10 0 24 32 0 24 minecraft:gold_block",
-                "fill 33 0 24 33 0 24 minecraft:sponge",
-                "fill 34 0 24 34 0 24 minecraft:b",
-                "fill 35 0 24 36 0 24 minecraft:black_wool",
-                "fill 0 0 25 1 0 25 minecraft:black_wool",
-                "fill 2 0 25 2 0 25 minecraft:b",
-                "fill 3 0 25 7 0 25 minecraft:cyan_wool",
-                "fill 8 0 25 8 0 25 minecraft:black_wool",
-                "fill 9 0 25 9 0 25 minecraft:acacia_planks",
-                "fill 10 0 25 31 0 25 minecraft:gold_block",
-                "fill 32 0 25 32 0 25 minecraft:sponge",
-                "fill 33 0 25 33 0 25 minecraft:brown_terracotta",
-                "fill 34 0 25 36 0 25 minecraft:black_wool",
-                "fill 0 0 26 8 0 26 minecraft:black_wool",
-                "fill 9 0 26 9 0 26 minecraft:acacia_planks",
-                "fill 10 0 26 16 0 26 minecraft:gold_block",
-                "fill 17 0 26 17 0 26 minecraft:sponge",
-                "fill 18 0 26 26 0 26 minecraft:g",
-                "fill 27 0 26 30 0 26 minecraft:dark_oak_planks",
-                "fill 31 0 26 31 0 26 minecraft:g",
-                "fill 32 0 26 32 0 26 minecraft:b",
-                "fill 33 0 26 36 0 26 minecraft:black_wool",
-                "fill 0 0 27 8 0 27 minecraft:black_wool",
-                "fill 9 0 27 9 0 27 minecraft:acacia_planks",
-                "fill 10 0 27 16 0 27 minecraft:gold_block",
-                "fill 17 0 27 17 0 27 minecraft:sponge",
-                "fill 18 0 27 25 0 27 minecraft:podzol",
-                "fill 26 0 27 26 0 27 minecraft:gray_terracotta",
-                "fill 27 0 27 36 0 27 minecraft:black_wool",
-                "fill 0 0 28 8 0 28 minecraft:black_wool",
-                "fill 9 0 28 9 0 28 minecraft:acacia_planks",
-                "fill 10 0 28 25 0 28 minecraft:gold_block",
-                "fill 26 0 28 26 0 28 minecraft:podzol",
-                "fill 27 0 28 36 0 28 minecraft:black_wool",
-                "fill 0 0 29 8 0 29 minecraft:black_wool",
-                "fill 9 0 29 9 0 29 minecraft:acacia_planks",
-                "fill 10 0 29 20 0 29 minecraft:gold_block",
-                "fill 21 0 29 21 0 29 minecraft:sponge",
-                "fill 22 0 29 22 0 29 minecraft:y",
-                "fill 23 0 29 23 0 29 minecraft:acacia_planks",
-                "fill 24 0 29 25 0 29 minecraft:gold_block",
-                "fill 26 0 29 26 0 29 minecraft:podzol",
-                "fill 27 0 29 36 0 29 minecraft:black_wool",
-                "fill 0 0 30 8 0 30 minecraft:black_wool",
-                "fill 9 0 30 9 0 30 minecraft:acacia_planks",
-                "fill 10 0 30 20 0 30 minecraft:gold_block",
-                "fill 21 0 30 21 0 30 minecraft:g",
-                "fill 22 0 30 22 0 30 minecraft:black_wool",
-                "fill 23 0 30 23 0 30 minecraft:b",
-                "fill 24 0 30 24 0 30 minecraft:acacia_planks",
-                "fill 25 0 30 25 0 30 minecraft:gold_block",
-                "fill 26 0 30 26 0 30 minecraft:podzol",
-                "fill 27 0 30 36 0 30 minecraft:black_wool",
-                "fill 0 0 31 8 0 31 minecraft:black_wool",
-                "fill 9 0 31 9 0 31 minecraft:y",
-                "fill 10 0 31 19 0 31 minecraft:gold_block",
-                "fill 20 0 31 20 0 31 minecraft:sponge",
-                "fill 21 0 31 21 0 31 minecraft:b",
-                "fill 22 0 31 23 0 31 minecraft:black_wool",
-                "fill 24 0 31 24 0 31 minecraft:y",
-                "fill 25 0 31 25 0 31 minecraft:gold_block",
-                "fill 26 0 31 26 0 31 minecraft:dark_oak_planks",
-                "fill 27 0 31 36 0 31 minecraft:black_wool",
-                "fill 0 0 32 8 0 32 minecraft:black_wool",
-                "fill 9 0 32 9 0 32 minecraft:brown_terracotta",
-                "fill 10 0 32 20 0 32 minecraft:gold_block",
-                "fill 21 0 32 21 0 32 minecraft:y",
-                "fill 22 0 32 22 0 32 minecraft:gray_terracotta",
-                "fill 23 0 32 23 0 32 minecraft:dark_oak_planks",
-                "fill 24 0 32 25 0 32 minecraft:sponge",
-                "fill 26 0 32 26 0 32 minecraft:b",
-                "fill 27 0 32 36 0 32 minecraft:black_wool",
-                "fill 0 0 33 9 0 33 minecraft:black_wool",
-                "fill 10 0 33 10 0 33 minecraft:podzol",
-                "fill 11 0 33 23 0 33 minecraft:gold_block",
-                "fill 24 0 33 24 0 33 minecraft:sponge",
-                "fill 25 0 33 25 0 33 minecraft:brown_terracotta",
-                "fill 26 0 33 36 0 33 minecraft:black_wool",
-                "fill 0 0 34 10 0 34 minecraft:black_wool",
-                "fill 11 0 34 11 0 34 minecraft:gray_terracotta",
-                "fill 12 0 34 12 0 34 minecraft:y",
-                "fill 13 0 34 13 0 34 minecraft:sponge",
-                "fill 14 0 34 21 0 34 minecraft:gold_block",
-                "fill 22 0 34 22 0 34 minecraft:sponge",
-                "fill 23 0 34 23 0 34 minecraft:oak_planks",
-                "fill 24 0 34 24 0 34 minecraft:b",
-                "fill 25 0 34 36 0 34 minecraft:black_wool",
-                "fill 0 0 35 12 0 35 minecraft:black_wool",
-                "fill 13 0 35 13 0 35 minecraft:b",
-                "fill 14 0 35 14 0 35 minecraft:brown_terracotta",
-                "fill 15 0 35 15 0 35 minecraft:podzol",
-                "fill 16 0 35 19 0 35 minecraft:y",
-                "fill 20 0 35 20 0 35 minecraft:podzol",
-                "fill 21 0 35 21 0 35 minecraft:gray_terracotta",
-                "fill 22 0 35 36 0 35 minecraft:black_wool",
-                "fill 0 0 36 36 0 36 minecraft:black_wool",
-                "fill 0 0 37 36 0 37 minecraft:black_wool",
-                "fill 0 0 38 12 0 38 minecraft:black_wool",
-                "fill 13 0 38 13 0 38 minecraft:gray_terracotta",
-                "fill 14 0 38 16 0 38 minecraft:acacia_wood",
-                "fill 17 0 38 18 0 38 minecraft:c",
-                "fill 19 0 38 21 0 38 minecraft:acacia_wood",
-                "fill 22 0 38 22 0 38 minecraft:gray_terracotta",
-                "fill 23 0 38 36 0 38 minecraft:black_wool",
-                "fill 0 0 39 8 0 39 minecraft:black_wool",
-                "fill 9 0 39 9 0 39 minecraft:acacia_wood",
-                "fill 10 0 39 10 0 39 minecraft:stone",
-                "fill 11 0 39 11 0 39 minecraft:l",
-                "fill 12 0 39 15 0 39 minecraft:light_gray_wool",
-                "fill 16 0 39 19 0 39 minecraft:iron_block",
-                "fill 20 0 39 23 0 39 minecraft:light_gray_wool",
-                "fill 24 0 39 24 0 39 minecraft:l",
-                "fill 25 0 39 25 0 39 minecraft:d",
-                "fill 26 0 39 26 0 39 minecraft:gray_terracotta",
-                "fill 27 0 39 36 0 39 minecraft:black_wool",
-            ],
-            "mustnt_save",
-            "1.18.2",
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "art")
+        # 3x2: red, green, blue / black, black, white
+        self.image = Image.new("RGB", (3, 2))
+        self.image.putdata(
+            [(142, 33, 33), (73, 91, 36), (45, 47, 143), (8, 10, 15), (8, 10, 15)]
+            + [(255, 255, 255)]
         )
+
+    def make(self, image=None, **kwargs):
+        kwargs = {
+            "lower_image_size_by": 1,
+            "minecraft_version": "1.21.11",
+            **kwargs,
+        }
+        to_minecraft(image or self.image, self.path, **kwargs)
+
+    def test_colors_dont_overflow(self):
+        self.make(palette="map")
+        world, _ = run_datapack(self.path)
+        self.assertEqual(world[0, 0, 1], "minecraft:black_wool")
+        self.assertEqual(world[2, 0, 1], "minecraft:snow")
+
+    def test_vertical_is_not_upside_down(self):
+        self.make(orientation="vertical", player_pos=(10, 64, 5))
+        world, _ = run_datapack(self.path)
+        self.assertEqual(
+            world,
+            {
+                (10, 65, 5): "minecraft:red_concrete",
+                (11, 65, 5): "minecraft:green_concrete",
+                (12, 65, 5): "minecraft:blue_concrete",
+                (10, 64, 5): "minecraft:black_concrete",
+                (11, 64, 5): "minecraft:black_concrete",
+                (12, 64, 5): "minecraft:white_wool",
+            },
+        )
+
+    def test_animation_builds_the_same_art(self):
+        image = Image.open(IMG_PATH)
+        for orientation in ("horizontal", "vertical"):
+            for seconds in (0.05, 1, 7.3, 100):
+                args = {"lower_image_size_by": 50, "orientation": orientation}
+                self.make(image, **args)
+                expected, _ = run_datapack(self.path)
+                self.make(image, build_seconds=seconds, **args)
+                world, ticks = run_datapack(self.path)
+                self.assertEqual(world, expected)
+                self.assertAlmostEqual(ticks, seconds * 20, delta=2)
+                # leaves nothing of the animation behind for the next build
+                self.make(image, **args)
+
+    def test_animation_starts_from_the_bottom(self):
+        self.make(orientation="vertical", build_seconds=0.3)
+        functions = Path(self.path) / "data/pixelart-map/function"
+        self.assertEqual(
+            (functions / "step_0.mcfunction").read_text().splitlines(),
+            [
+                "fill 0 0 0 0 0 0 minecraft:black_concrete",
+                "schedule function pixelart-map:step_1 1t",
+            ],
+        )
+        self.assertEqual((functions / "load.mcfunction").read_text(), "")
+
+    def test_versions(self):
+        for version, folder, expected in [
+            ("1.13", "functions", {"pack_format": 4}),
+            ("1.20.2", "functions", {"pack_format": 18}),
+            ("1.20.6", "functions", {"pack_format": 41}),
+            ("1.21", "function", {"pack_format": 48}),
+            ("1.21.10", "function", {"min_format": [88, 0], "max_format": [88, 0]}),
+            ("26.1", "function", {"min_format": [101, 1], "max_format": [101, 1]}),
+        ]:
+            self.path = os.path.join(self.tmp.name, version)
+            self.make(minecraft_version=version)
+            pack = json.loads((Path(self.path) / "pack.mcmeta").read_text())["pack"]
+            pack.pop("description")
+            self.assertEqual(pack, expected)
+            for file in (
+                f"data/pixelart-map/{folder}/load.mcfunction",
+                f"data/minecraft/tags/{folder}/load.json",
+            ):
+                self.assertTrue((Path(self.path) / file).exists(), file)
+
+    def test_invalid_arguments(self):
+        for kwargs in [
+            {"minecraft_version": "1.12.2"},
+            {"minecraft_version": "99.1"},
+            {"minecraft_version": "abc"},
+            {"orientation": "diagonal"},
+            {"palette": "other"},
+            {"build_seconds": 0},
+            {"build_seconds": 1, "minecraft_version": "1.14.4"},
+            {"orientation": "vertical", "player_pos": (0, 319, 0)},
+        ]:
+            with self.subTest(kwargs), self.assertRaises(ValueError):
+                self.make(**kwargs)
 
 
 ascii_expected_default = """@@@@@@@@@@@@@@@@@@@@@@@@@%%##*****+++++++******###%@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
